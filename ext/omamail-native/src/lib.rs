@@ -98,6 +98,12 @@ impl Backend {
         launch_mailto(std::env::args_os().skip(1))
     }
 
+    /// Whether this process was started with `--background`: at login, to
+    /// check mail without showing the window. Only that exact argument counts.
+    pub fn launched_in_background() -> bool {
+        std::env::args_os().skip(1).any(|arg| arg == "--background")
+    }
+
     /// Whether this is an Omarchy desktop: `omarchy` under the user's config
     /// directory (`$XDG_CONFIG_HOME` when absolute, else `$HOME/.config`) is
     /// a directory. Reads no file; the Theme setting's default follows it.

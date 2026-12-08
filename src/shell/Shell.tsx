@@ -14,7 +14,7 @@ import { AccountSetup, startAccounts } from "../features/accounts";
 import { AssistantDock } from "../features/assistant";
 import { CalendarService, CalendarView } from "../features/calendar";
 import { ComposeSurface, openCompose } from "../features/compose";
-import { MessageList } from "../features/list";
+import { listStore, MessageList } from "../features/list";
 import { MailboxSidebar, MailboxTabs, mailboxStore } from "../features/mailbox";
 import { Reader } from "../features/reader";
 import { SettingsPage, settings } from "../features/settings";
@@ -30,6 +30,7 @@ import { useMenuBar } from "./menuBar";
 import { animateNextLayout } from "./motion";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { hidesOnClose } from "./windowFocus";
+import { startTray } from "./background";
 import { StatusBar } from "./StatusBar";
 import { checkForUpdatesQuietly } from "./updates";
 
@@ -54,6 +55,13 @@ export function Shell(props: ShellProps) {
   // start, not from the first visit to Settings; both calls are idempotent.
   void settings.load();
   startAccounts();
+  // Closing the window hides it on every desktop; the tray shows it again.
+  if (props.canQuit && hidesOnClose() && !isApple()) {
+    startTray({
+      unread: () => app.accounts().reduce((n, a) => n + mailboxStore.inboxUnread(a.id), 0),
+      checkNow: () => listStore.refresh({ check: true }),
+    });
+  }
   // A second launch with a mailto: link (Linux, Windows) opens a draft here.
   if (props.launchLinks !== false) {
     const stopLinks = startLaunchLinks((request) => openCompose(request));

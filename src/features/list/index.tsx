@@ -11,6 +11,8 @@ import {
 } from "../../ui";
 import { hoveredId, listWidth, MessageRow, rowHeight, rowHeightOf } from "./Row";
 import { listStore } from "./store";
+import { SectionTabs } from "./SectionTabs";
+import { emptyTitle } from "../../mail/sections";
 
 export { listStore, messages, refresh, act, loadMore } from "./store";
 
@@ -104,6 +106,9 @@ export function MessageList() {
 
   return (
     <View class="flex-1 bg-background" role="region" accessibilityLabel="Messages">
+      <If when={listStore.sectionsActive()}>
+        <SectionTabs />
+      </If>
       {/* A phone puts the selection's actions in its bottom toolbar and its count in the bar. */}
       <If when={checkedCount() > 0 && !touchUI()}>
         <ActionBar label="Selected messages" edge="top">
@@ -171,7 +176,7 @@ export function MessageList() {
                 <EmptyPane
                   instant
                   icon={searching() ? "search" : "inbox"}
-                  title={searching() ? "Nothing matches that search" : "Nothing here"}
+                  title={searching() ? "Nothing matches that search" : listStore.sectionsActive() ? emptyTitle(listStore.section()) : "Nothing here"}
                 />
               </If>
             </If>

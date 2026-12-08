@@ -485,7 +485,22 @@ impl Session {
                     if full { "full" } else { "metadata" }.into(),
                 ));
                 if !full {
-                    for header in ["From", "To", "Subject", "Date", "List-Unsubscribe"] {
+                    for header in [
+                        "From",
+                        "To",
+                        "Subject",
+                        "Date",
+                        "List-Unsubscribe",
+                        "List-Id",
+                        "Precedence",
+                        "Auto-Submitted",
+                        "Feedback-ID",
+                        "X-SES-Outgoing",
+                        "X-SG-EID",
+                        "X-Mailgun-Sid",
+                        "X-MC-User",
+                        "X-PM-Message-Id",
+                    ] {
                         query.push(("metadataHeaders".into(), header.into()));
                     }
                 }

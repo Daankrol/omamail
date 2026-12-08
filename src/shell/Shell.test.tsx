@@ -244,12 +244,15 @@ test("on macOS the close button and Escape on the root hide the window, and the 
   await app.waitUntil(() => main.state()?.visible === true);
 });
 
-test("elsewhere the close button closes the window", async () => {
+test("on Linux the close button hides the window too, and launching again shows it", async () => {
   const app = await open("../../App.tsx", { modules: backend(JANE), width: 1280, height: 820, platform: "linux" });
   await app.waitFor("id:account-footer");
   const main = app.window("main");
   await main.pressClose();
-  expect(main.state()).toBe(null);
+  // Hidden, not closed: the app keeps running and checking mail.
+  expect(main.state()?.visible).toBe(false);
+  await app.reopen();
+  await app.waitUntil(() => main.state()?.visible === true);
 });
 
 // A mobile device's status bar, notch and home indicator cover the screen's

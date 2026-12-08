@@ -845,7 +845,7 @@ async fn messages(p: &Value) -> Result<Value> {
             let section = if full {
                 ""
             } else {
-                "HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID REPLY-TO LIST-UNSUBSCRIBE)"
+                "HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID REPLY-TO LIST-UNSUBSCRIBE LIST-ID PRECEDENCE AUTO-SUBMITTED FEEDBACK-ID X-SES-OUTGOING X-SG-EID X-MAILGUN-SID X-MC-USER X-PM-MESSAGE-ID)"
             };
             let data = command(
                 &mut w,

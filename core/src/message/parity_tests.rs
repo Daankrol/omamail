@@ -41,6 +41,14 @@ fn outgoing_matches_javascript_oracle() {
         );
     }
 }
+/// The inbox section (`summary.category`) is this fork's addition; the
+/// JavaScript oracle predates it.
+fn without_category(mut prepared: serde_json::Value) -> serde_json::Value {
+    if let Some(summary) = prepared["summary"].as_object_mut() {
+        summary.remove("category");
+    }
+    prepared
+}
 #[test]
 fn prepared_resources_match_javascript_oracle() {
     for raw in [
@@ -54,7 +62,7 @@ fn prepared_resources_match_javascript_oracle() {
         message["snippet"] = json!("hello &amp; world");
         let now = 1789207260000;
         assert_eq!(
-            content::prepare(&message, now).unwrap(),
+            without_category(content::prepare(&message, now).unwrap()),
             oracle("prepare", &json!({"message":message,"now":now}))
         );
     }
@@ -115,7 +123,7 @@ fn prepare_decodes_encoded_words_and_legacy_bodies_like_javascript() {
     ] {
         let message = json!({"payload":{"mimeType":"text/plain","headers":[{"name":"Subject","value":subject},{"name":"From","value":"\"Jane, Example\" <jane@example.org>"},{"name":"Content-Type","value":format!("text/plain; charset={charset}")}],"body":{"data":body}},"thread":{"memberIds":[" a ",null,"",12],"unread":true},"labelIds":["INBOX"]});
         assert_eq!(
-            content::prepare(&message, 0).unwrap(),
+            without_category(content::prepare(&message, 0).unwrap()),
             oracle("prepare", &json!({"message":message,"now":0}))
         );
     }

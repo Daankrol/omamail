@@ -26,6 +26,7 @@ import { openMovePicker } from "../mailbox/MessagePicker";
 import { toast } from "../../ui";
 import { PendingFlags } from "../../mail/pendingFlags";
 import { bringToFront } from "../../shell/windowFocus";
+import * as Sections from "../../mail/sections";
 
 // ------------------------------------------------------------------ settings
 
@@ -100,8 +101,8 @@ function patchSource(accountId: string, patch: Partial<Source> | ((s: Source) =>
 
 // ------------------------------------------------------------------ the list
 
-/** Every row in view, in order: the account's, or the merge of all of them. */
-const messagesSignal = computed<Summary[]>(() => {
+/** Every row loaded for the view, in order: the account's, or the merge of all of them. */
+const allMessagesSignal = computed<Summary[]>(() => {
   const accounts = viewAccounts();
   const sources = sourcesSignal();
   if (app.unified()) {
@@ -111,6 +112,30 @@ const messagesSignal = computed<Summary[]>(() => {
   }
   return accounts[0] ? sources[accounts[0].id]?.rows ?? [] : [];
 });
+
+// ------------------------------------------------------------------ sections
+
+/** The Inbox section open (People, Newsletters, Notifications). Window state: it is not kept. */
+const sectionSignal = signal<Sections.Section>(Sections.DEFAULT_SECTION);
+/** Whether the view is split into sections: the Inbox, not a search. */
+const sectionsActiveSignal = computed(() => Sections.sectionsApply(app.mailbox(), app.query()));
+const sectionUnreadSignal = computed(() => Sections.unreadBySection(allMessagesSignal()));
+
+/** The rows on screen: the open section's when the Inbox is split, every loaded row otherwise. */
+const messagesSignal = computed<Summary[]>(() => {
+  const all = allMessagesSignal();
+  return sectionsActiveSignal() ? Sections.rowsIn(all, sectionSignal()) : all;
+});
+
+function openSection(section: Sections.Section) {
+  if (untracked(() => sectionSignal()) === section) return;
+  batch(() => {
+    sectionSignal.set(section);
+    app.setChecked([]);
+    const first = untracked(() => messagesSignal())[0]?.id ?? "";
+    app.moveCursor(first);
+  });
+}
 
 const statesSignal = computed(() => viewAccounts().map((a) => {
   const s = sourcesSignal()[a.id];
@@ -148,7 +173,7 @@ export function ownerOf(id: string): { accountId: string; sourceId: string } {
 }
 
 function rowsOf(ids: readonly string[]): Summary[] {
-  return M.summariesById(untracked(() => messagesSignal()), ids);
+  return M.summariesById(untracked(() => allMessagesSignal()), ids);
 }
 
 // ------------------------------------------------------------------ queries
@@ -351,6 +376,23 @@ export function loadMore() {
   }
 }
 
+// A section with few rows among the pages loaded pages in a few more, so a
+// quiet section is not an empty screen while its mail sits one page further.
+let fillKey = "";
+let fillPages = 0;
+effect(() => {
+  const key = viewKey() + "|" + sectionSignal();
+  if (key !== fillKey) {
+    fillKey = key;
+    fillPages = 0;
+  }
+  if (!sectionsActiveSignal() || !loadedSignal()) return;
+  const busy = loadingSignal() || loadingMoreSignal();
+  if (!Sections.shouldFill(messagesSignal().length, fillPages, hasMoreSignal(), busy)) return;
+  fillPages += 1;
+  untracked(loadMore);
+});
+
 // A new view (account, mailbox, label or search) replaces the list.
 let lastViewKey = "";
 effect(() => {
@@ -429,7 +471,7 @@ export function act(action: string, ids?: readonly string[], options: ActOptions
     }
   }
   const view = untracked(() => listView());
-  const list = untracked(() => messagesSignal());
+  const list = untracked(() => allMessagesSignal());
   const labelId = labelIdOfMailbox(untracked(() => app.mailbox()));
   const label = M.actionLabel(action, (target) => options.labelName || target);
   // The rows as they were, for undo and restore; the rows that will leave.
@@ -904,7 +946,10 @@ function openNotification(id: string) {
       app.openMailbox("inbox");
     }
     app.openPage("mail");
-    app.select(notifiedId(app.unified(), accountId, messageId));
+    const id = notifiedId(app.unified(), accountId, messageId);
+    const row = M.summariesById(untracked(() => allMessagesSignal()), [id])[0];
+    if (row) sectionSignal.set(Sections.sectionOf(row));
+    app.select(id);
   });
   // Qt's WindowFocus: the person pressed the notification to see this message.
   bringToFront();
@@ -934,7 +979,11 @@ export const listStore = {
   estimate: () => estimateSignal(),
   view: listView,
   ownerOf,
-  rowFor: (id: string) => M.summariesById(messagesSignal(), [id])[0] ?? null,
+  rowFor: (id: string) => M.summariesById(allMessagesSignal(), [id])[0] ?? null,
+  section: () => sectionSignal(),
+  sectionsActive: () => sectionsActiveSignal(),
+  sectionUnread: () => sectionUnreadSignal(),
+  openSection,
   capabilitiesFor: (id: string) => {
     const account = accountById(ownerOf(id).accountId);
     return capabilitiesOf(account ? account.provider : "gmail");

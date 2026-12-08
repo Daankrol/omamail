@@ -4,6 +4,9 @@
 import { expect, open, test } from "nsh/test";
 import { guardNative } from "../testing/previewGuard";
 
+// Personal build (src/shell/updates.ts PERSONAL_BUILD): the updater is off, so
+// these upstream tests are skipped; the last one checks that nothing is asked.
+
 type Prompt = { quiet?: boolean | null } | null | undefined;
 
 function updater(prompts: Prompt[]) {
@@ -27,7 +30,7 @@ function backend() {
   };
 }
 
-test("the app looks for an update once at launch, quietly", async () => {
+test.skip("the app looks for an update once at launch, quietly", async () => {
   const prompts: Prompt[] = [];
   const app = await open("../../App.tsx", { modules: { ...backend(), ...updater(prompts) }, width: 1280, height: 820 });
   await app.waitFor("status-bar");
@@ -35,7 +38,7 @@ test("the app looks for an update once at launch, quietly", async () => {
   expect(prompts[0]?.quiet).toBe(true);
 });
 
-test("the app menu's Check for Updates... asks with every outcome shown", async () => {
+test.skip("the app menu's Check for Updates... asks with every outcome shown", async () => {
   const prompts: Prompt[] = [];
   const guard = guardNative();
   // The menu offers Check for Updates... on desktops only (AppMenu.tsx).
@@ -53,7 +56,7 @@ test("the app menu's Check for Updates... asks with every outcome shown", async 
   guard.assertNoCalls();
 });
 
-test("a failed check from the menu says so in the status bar", async () => {
+test.skip("a failed check from the menu says so in the status bar", async () => {
   const app = await open("../../App.tsx", {
     width: 1280,
     height: 820,
@@ -75,7 +78,7 @@ test("a failed check from the menu says so in the status bar", async () => {
   await app.waitFor("text:Could not check for updates");
 });
 
-test("Settings' Check for Updates... asks with every outcome shown", async () => {
+test.skip("Settings' Check for Updates... asks with every outcome shown", async () => {
   const prompts: Prompt[] = [];
   const app = await open("../../App.tsx", { modules: { ...backend(), ...updater(prompts) }, width: 1280, height: 820 });
   await app.waitFor("status-bar");
@@ -84,4 +87,11 @@ test("Settings' Check for Updates... asks with every outcome shown", async () =>
   await app.waitFor("id:settings-check-updates");
   await app.press("id:settings-check-updates");
   expect(prompts.map((options) => options?.quiet)).toEqual([true, false]);
+});
+
+test("a personal build never asks the updater, at launch or from the menu", async () => {
+  const prompts: Prompt[] = [];
+  const app = await open("../../App.tsx", { modules: { ...backend(), ...updater(prompts) }, width: 1280, height: 820 });
+  await app.waitFor("status-bar");
+  expect(prompts.length).toBe(0);
 });

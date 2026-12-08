@@ -6,21 +6,23 @@ import { shutdown } from "./src/backend/client";
 import { Analytics } from "./src/features/analytics";
 import { Shell } from "./src/shell/Shell";
 import { bringToFront, hidesOnClose } from "./src/shell/windowFocus";
+import { hideIfLaunchedInBackground } from "./src/shell/background";
 import { followOmarchyFont, Omarchy, themeReady } from "./src/ui";
 
 mount(() => {
   Omarchy.followSystem();
   // The desktop's font family and size, kept as shell.toml changes.
   followOmarchyFont();
-  // Closing the window ends the app on Windows and Linux, as the Qt window
-  // did. On macOS the close button and Command-W only hide it: the app stays
-  // in the Dock, checking mail, and pressing the Dock icon shows it again.
-  // The backend is told to stop before the process goes.
+  // The close button only hides the window: the app keeps checking mail. On
+  // macOS the Dock icon shows it again; on Linux and Windows the tray icon or
+  // launching the app again does (src/shell/background.ts). Quit ends it,
+  // and the backend is told to stop before the process goes.
   Application.setQuitMode("lastWindowClosed");
   const hide = hidesOnClose();
   Application.on("reopen", () => {
     bringToFront();
   });
+  hideIfLaunchedInBackground();
   Application.on("quit", () =>
     shutdown().catch(() => {
       // A backend that cannot answer (gone already, a test's stand-in host)

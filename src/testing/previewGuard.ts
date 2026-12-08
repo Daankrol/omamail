@@ -35,6 +35,7 @@ export const NATIVE_MEMBERS = [
   "Backend.omarchyFont",
   "Backend.isOmarchy",
   "Backend.launchMailto",
+  "Backend.launchedInBackground",
   "Diagnostics.openAgent",
   "MailClient.status",
   "MailClient.setDefault",
@@ -97,6 +98,10 @@ export function guardNative(options: GuardOptions = {}): NativeGuard {
     }
     if (member === "Backend.launchMailto") {
       native[member] = options.launchMailto ?? null;
+      continue;
+    }
+    if (member === "Backend.launchedInBackground") {
+      native[member] = false;
       continue;
     }
     // Never the machine's bindings or mailto default: nothing to move.

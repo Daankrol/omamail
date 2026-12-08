@@ -495,7 +495,7 @@ function sequenceSet(uids) {
 // What a list row needs, and no more. BODY.PEEK rather than BODY so reading
 // the list does not mark everything in it as seen — the single most common way
 // a hand-rolled IMAP client ruins a mailbox.
-var LIST_HEADERS = "HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID REPLY-TO LIST-UNSUBSCRIBE)"
+var LIST_HEADERS = "HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID REPLY-TO LIST-UNSUBSCRIBE LIST-ID PRECEDENCE AUTO-SUBMITTED FEEDBACK-ID X-SES-OUTGOING X-SG-EID X-MAILGUN-SID X-MC-USER X-PM-MESSAGE-ID)"
 
 // curl holds one IMAP response line in a 64 KiB buffer. SEARCH answers with
 // every matching UID on one line, so an unbounded `UID SEARCH ALL` fails with
