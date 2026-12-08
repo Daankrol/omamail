@@ -276,3 +276,19 @@ test("on a desktop the title bar stays at the window's top edge", async () => {
   await app.waitFor("status-bar");
   expect(app.layout("label:Search mail")!.y < 28).toBe(true);
 });
+
+test("the Inbox opens Focused, and the classic Inbox chosen is kept for next time", async () => {
+  const app = await open("../../App.tsx", { modules: backend(JANE), width: 1280, height: 820 });
+  await app.waitFor("id:mailbox-focused");
+  await app.waitUntil(() => app.accessibility("id:mailbox-focused")?.selected === true);
+  expect(app.shows("id:section-tabs")).toBe(true);
+  await app.press("id:mailbox-inbox");
+  await app.waitFor("id:section-tabs", { state: "gone" });
+  await app.waitUntil(() => JSON.parse(written["window.json"] ?? "{}").focusedInbox === false);
+
+  // The next start reads the stored choice: the classic Inbox.
+  const again = await open("../../App.tsx", { modules: backend(JANE, JSON.stringify({ focusedInbox: false })), width: 1280, height: 820 });
+  await again.waitFor("id:mailbox-inbox");
+  await again.waitUntil(() => again.accessibility("id:mailbox-inbox")?.selected === true);
+  expect(again.shows("id:section-tabs")).toBe(false);
+});

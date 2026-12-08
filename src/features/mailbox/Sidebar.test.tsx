@@ -58,7 +58,20 @@ test("the provider's mailboxes come first, then its labels A to Z, nested", asyn
   }
   // A system label is never a rail row.
   expect(app.shows("id:label-Inbox")).toBe(false);
-  expect(app.accessibility("id:mailbox-inbox")?.selected).toBe(true);
+  // The Inbox opens Focused by default: that row is the selected one.
+  expect(app.accessibility("id:mailbox-focused")?.selected).toBe(true);
+  expect(app.accessibility("id:mailbox-inbox")?.selected).toBe(false);
+});
+
+test("Focused and Inbox switch between the sectioned and the classic Inbox", async () => {
+  const { app } = await start(JANE);
+  await app.waitFor("id:mailbox-focused");
+  await app.press("id:mailbox-inbox");
+  await app.waitUntil(() => app.accessibility("id:mailbox-inbox")?.selected === true);
+  expect(app.accessibility("id:mailbox-focused")?.selected).toBe(false);
+  await app.press("id:mailbox-focused");
+  await app.waitUntil(() => app.accessibility("id:mailbox-focused")?.selected === true);
+  expect(app.accessibility("id:mailbox-inbox")?.selected).toBe(false);
 });
 
 test("the chevron folds without opening, and the fold is stored in window.json", async () => {
@@ -68,7 +81,7 @@ test("the chevron folds without opening, and the fold is stored in window.json",
   await app.press("id:fold-Work");
   await app.waitFor("id:label-Work/Invoices", { state: "gone" });
   expect(app.accessibility("id:fold-Work")?.label).toBe("Unfold Work");
-  expect(app.accessibility("id:mailbox-inbox")?.selected).toBe(true);
+  expect(app.accessibility("id:mailbox-focused")?.selected).toBe(true);
   await app.waitUntil(() => {
     try {
       return JSON.parse(files["window.json"] ?? "{}").collapsedFolders?.includes("Work") === true;

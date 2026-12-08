@@ -78,9 +78,30 @@ function combinedLabelGroups(folds: readonly string[]): LabelGroup[] {
     .filter((g) => g.rows.length > 0);
 }
 
+/** The Focused Inbox: the Inbox split into People, Newsletters and
+ * Notifications. Not a mailbox of its own: it opens the Inbox, Focused. */
+const FOCUSED_KEY = "focused";
+
+function FocusedRow(props: { collapsed: boolean }) {
+  const selected = () =>
+    app.page() === "mail" && app.mailbox() === "inbox" && app.focused() && app.query() === "" && !app.calendarVisible();
+  return (
+    <NavRow
+      testID="mailbox-focused"
+      rovingKey={mailboxRovingKey(FOCUSED_KEY)}
+      label="Focused"
+      icon="sparkles"
+      selected={selected()}
+      collapsed={props.collapsed}
+      onPress={() => app.openInbox(true)}
+    />
+  );
+}
+
 function MailboxRow(props: { box: MailboxEntry; collapsed: boolean }) {
   const selected = () =>
-    app.page() === "mail" && app.mailbox() === props.box.key && app.query() === "" && !app.calendarVisible();
+    app.page() === "mail" && app.mailbox() === props.box.key && app.query() === "" && !app.calendarVisible() &&
+    !(props.box.key === "inbox" && app.focused());
   return (
       <NavRow
         testID={`mailbox-${props.box.key}`}
@@ -93,10 +114,12 @@ function MailboxRow(props: { box: MailboxEntry; collapsed: boolean }) {
         collapsed={props.collapsed}
         dropActive={messageDrag.isOver("mailbox", props.box.key)}
         onPress={() =>
-          batch(() => {
-            app.search("");
-            app.openMailbox(props.box.key);
-          })
+          props.box.key === "inbox"
+            ? app.openInbox(false)
+            : batch(() => {
+                app.search("");
+                app.openMailbox(props.box.key);
+              })
         }
       />
   );
@@ -192,6 +215,7 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
   const foldDepths = () => new Set(rows().filter((r) => r.hasChildren).map((r) => r.depth));
   const roving = useRovingFocus({
     targets: () => [
+      { key: mailboxRovingKey(FOCUSED_KEY), opens: true, depth: 0, folds: false, expanded: false, parent: false },
       ...mailboxStore.mailboxes().map((b) => ({ key: mailboxRovingKey(b.key), opens: true, depth: 0, folds: false, expanded: false, parent: false })),
       ...rows().map((r) => ({ key: labelRovingKey(r.path), opens: r.selectable, depth: r.depth, folds: r.hasChildren, expanded: r.expanded })),
       ...groups().flatMap((g) =>
@@ -201,12 +225,17 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
     selectedKey: () => {
       if (app.page() !== "mail" || app.calendarVisible()) return "";
       const labelId = labelIdOfMailbox(app.mailbox());
-      if (labelId === "") return app.query() === "" ? mailboxRovingKey(app.mailbox()) : "";
+      if (labelId === "") {
+        if (app.query() !== "") return "";
+        return mailboxRovingKey(app.mailbox() === "inbox" && app.focused() ? FOCUSED_KEY : app.mailbox());
+      }
       const row = rows().find((r) => r.selectable && r.id === labelId);
       return row ? labelRovingKey(row.path) : "";
     },
     open: (target) => {
-      if (target.key.startsWith("mailbox:")) {
+      if (target.key === mailboxRovingKey(FOCUSED_KEY) || target.key === mailboxRovingKey("inbox")) {
+        app.openInbox(target.key === mailboxRovingKey(FOCUSED_KEY));
+      } else if (target.key.startsWith("mailbox:")) {
         app.search("");
         app.openMailbox(target.key.slice("mailbox:".length));
       } else {
@@ -243,6 +272,7 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
     <View testID="mailbox-sidebar" class="flex-1" accessibilityLabel="Mailboxes" role="navigation">
       <Scroll class="flex-1" contentClass={cx(sizedBox("pt-1.5", "pt", 6), sizedBox("pb-2", "pb", 8))}>
         <NavList accessibilityLabel="Mailboxes and labels" roving={roving} class="gap-0.5">
+        <FocusedRow collapsed={collapsed()} />
         <Each of={mailboxStore.mailboxes()} key={(b: MailboxEntry) => b.key}>
           {(box) => <MailboxRow box={box()} collapsed={collapsed()} />}
         </Each>

@@ -118,7 +118,7 @@ const allMessagesSignal = computed<Summary[]>(() => {
 /** The Inbox section open (People, Newsletters, Notifications). Window state: it is not kept. */
 const sectionSignal = signal<Sections.Section>(Sections.DEFAULT_SECTION);
 /** Whether the view is split into sections: the Inbox, not a search. */
-const sectionsActiveSignal = computed(() => Sections.sectionsApply(app.mailbox(), app.query()));
+const sectionsActiveSignal = computed(() => Sections.sectionsApply(app.mailbox(), app.query(), app.focused()));
 const sectionUnreadSignal = computed(() => Sections.unreadBySection(allMessagesSignal()));
 
 /** The rows on screen: the open section's when the Inbox is split, every loaded row otherwise. */

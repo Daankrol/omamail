@@ -7,8 +7,14 @@ test("a stored file reads back normalized as Model.windowPrefs does", () => {
     bodyZoom: 1.23, bodyMode: "original", headerDetails: true, windowOpen: true,
   }))).toEqual({
     sidebarCollapsed: true, sidebarWidth: 200, listWidth: 380, collapsedFolders: ["Work", "3"],
-    bodyZoom: 1.25, bodyMode: "original", headerDetails: true, windowOpen: true,
+    bodyZoom: 1.25, bodyMode: "original", headerDetails: true, windowOpen: true, focusedInbox: true,
   });
+});
+
+test("the Focused Inbox is the default, and turning it off is kept", () => {
+  expect(windowPrefs("{}").focusedInbox).toBe(true);
+  expect(windowPrefs('{"focusedInbox":false}').focusedInbox).toBe(false);
+  expect(mergeWindowPrefs({}, { ...WINDOW_DEFAULTS, focusedInbox: false }).focusedInbox).toBe(false);
 });
 
 test("anything malformed is the default", () => {
@@ -32,7 +38,7 @@ test("a write keeps the keys the window does not own", () => {
   expect(mergeWindowPrefs(file, value)).toEqual({
     calendarsShown: true,
     sidebarCollapsed: false, sidebarWidth: 210, listWidth: 0, collapsedFolders: ["Archive"],
-    bodyZoom: 1, bodyMode: "original", headerDetails: false, windowOpen: false,
+    bodyZoom: 1, bodyMode: "original", headerDetails: false, windowOpen: false, focusedInbox: true,
   });
 });
 

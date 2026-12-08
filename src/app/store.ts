@@ -57,6 +57,8 @@ const selectedIdSignal = signal<string>("");
 const checkedSignal = signal<string[]>([]);
 const querySignal = signal<string>("");
 const sidebarCollapsedSignal = signal<boolean>(false);
+/** The Inbox is shown Focused: split into People, Newsletters and Notifications. */
+const focusedSignal = signal<boolean>(true);
 const noticeSignal = signal<string>("");
 /** The search field has the keyboard focus (docs/KEYS.md `search`). */
 const searchFocusedSignal = signal<boolean>(false);
@@ -112,6 +114,7 @@ export const app = {
   checked: () => checkedSignal(),
   query: () => querySignal(),
   sidebarCollapsed: () => sidebarCollapsedSignal(),
+  focused: () => focusedSignal(),
   /** The reader is the page (in compact mode it replaces the list). */
   readerOpen: computed(() => navPage().kind === "reader"),
   notice: () => noticeSignal(),
@@ -301,6 +304,17 @@ export const app = {
   },
   setSidebarCollapsed(collapsed: boolean) {
     sidebarCollapsedSignal.set(collapsed);
+  },
+  setFocused(focused: boolean) {
+    focusedSignal.set(focused);
+  },
+  /** Opens the Inbox, Focused (split into sections) or as the classic list. */
+  openInbox(focused: boolean) {
+    batch(() => {
+      focusedSignal.set(focused);
+      querySignal.set("");
+      app.openMailbox("inbox");
+    });
   },
   /** One line in the status bar; "" clears it. It clears itself after six
    * seconds, as the Qt client's notice did. */

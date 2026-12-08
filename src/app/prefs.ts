@@ -36,6 +36,8 @@ export interface WindowPrefs {
   headerDetails: boolean;
   /** The window was open when the app last stopped (the Qt bar plugin reopens it). */
   windowOpen: boolean;
+  /** The Inbox opens as Focused (split into sections) rather than the classic list. */
+  focusedInbox: boolean;
 }
 
 export const WINDOW_DEFAULTS: Readonly<WindowPrefs> = {
@@ -47,6 +49,7 @@ export const WINDOW_DEFAULTS: Readonly<WindowPrefs> = {
   bodyMode: "reader",
   headerDetails: false,
   windowOpen: false,
+  focusedInbox: true,
 };
 
 const KEYS = Object.keys(WINDOW_DEFAULTS) as (keyof WindowPrefs)[];
@@ -100,6 +103,7 @@ export function windowPrefs(raw: unknown): WindowPrefs {
     bodyMode: bodyModeOf(data.bodyMode, legacy),
     headerDetails: data.headerDetails === true,
     windowOpen: data.windowOpen === true,
+    focusedInbox: data.focusedInbox !== false,
   };
 }
 
@@ -278,6 +282,10 @@ export const prefs = {
   bodyMode: read("bodyMode"),
   headerDetails: read("headerDetails"),
   windowOpen: read("windowOpen"),
+  focusedInbox: read("focusedInbox"),
+  setFocusedInbox(value: boolean) {
+    patch({ focusedInbox: value === true });
+  },
 
   setSidebarCollapsed(value: boolean) {
     patch({ sidebarCollapsed: value === true });
@@ -341,6 +349,17 @@ export function persistPrefs(): void {
     const collapsed = app.sidebarCollapsed();
     if (!untracked(() => loaded())) return;
     untracked(() => prefs.setSidebarCollapsed(collapsed));
+  });
+  // The Focused or classic Inbox, the same way.
+  effect(() => {
+    if (!loaded()) return;
+    const stored = untracked(() => state().focusedInbox);
+    untracked(() => app.setFocused(stored));
+  });
+  effect(() => {
+    const focused = app.focused();
+    if (!untracked(() => loaded())) return;
+    untracked(() => prefs.setFocusedInbox(focused));
   });
 }
 

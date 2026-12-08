@@ -24,7 +24,10 @@ export function MailboxTabs(props: MailboxTabsProps) {
     return app.account() ? mailboxStore.inboxUnread(app.account()!.id) : 0;
   };
   // A label's list has no tab: none is chosen then, rather than a wrong one.
-  const current = () => (labelIdOfMailbox(app.mailbox()) === "" && app.query() === "" ? app.mailbox() : "");
+  const current = () => {
+    if (labelIdOfMailbox(app.mailbox()) !== "" || app.query() !== "") return "";
+    return app.mailbox() === "inbox" && app.focused() ? "focused" : app.mailbox();
+  };
   const refs = new Map<string, ViewRef>();
   effect(() => {
     const key = current();
@@ -37,13 +40,15 @@ export function MailboxTabs(props: MailboxTabsProps) {
         variant="segmented"
         size="small"
         accessibilityLabel="Mailboxes"
-        onChange={(e) =>
+        onChange={(e) => {
+          if (e.value === "focused" || e.value === "inbox") return app.openInbox(e.value === "focused");
           batch(() => {
             app.search("");
             app.openMailbox(e.value);
-          })
-        }
+          });
+        }}
       >
+        <Tab testID="mailbox-tab-focused" ref={(r: ViewRef) => refs.set("focused", r)} value="focused" label="Focused" />
         <Each of={mailboxStore.mailboxes()} key={(b: MailboxEntry) => b.key}>
           {(box) => (
             <Tab

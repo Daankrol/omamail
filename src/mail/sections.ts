@@ -32,9 +32,9 @@ export function sectionOf(row: Summary): Section {
   return isSection(row.category) ? row.category : DEFAULT_SECTION;
 }
 
-/** Sections split the Inbox only, and never a search's answer. */
-export function sectionsApply(mailboxKey: string, query: string): boolean {
-  return mailboxKey === "inbox" && query.trim() === "";
+/** Sections split the Focused Inbox only, and never a search's answer. */
+export function sectionsApply(mailboxKey: string, query: string, focused = true): boolean {
+  return focused && mailboxKey === "inbox" && query.trim() === "";
 }
 
 export function rowsIn(rows: readonly Summary[], section: Section): Summary[] {
