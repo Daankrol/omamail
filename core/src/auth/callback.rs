@@ -69,6 +69,13 @@ impl Flows {
         }
         let secret = text(params, "clientSecret")?.to_owned();
         let hint = text(params, "loginHint")?.to_owned();
+        // A calendar-only sign-in asks for no Gmail access, so it is named by
+        // the account's primary calendar instead of by a Gmail profile.
+        let purpose = match params.get("purpose").map(Value::as_str) {
+            None | Some(Some("mail")) => Purpose::Mail,
+            Some(Some("calendar")) => Purpose::Calendar,
+            _ => return Err("invalid_params"),
+        };
         let port = params["port"]
             .as_u64()
             .filter(|p| (1024..=65535).contains(p))
@@ -130,7 +137,10 @@ impl Flows {
                     ]),
                 )
                 .await?;
-                finish_google(response, &client_id).await
+                match purpose {
+                    Purpose::Mail => finish_google(response, &client_id).await,
+                    Purpose::Calendar => finish_google_calendar(response, &client_id).await,
+                }
             })
             .await
             .map_err(|_| "auth_timeout")?
@@ -140,50 +150,112 @@ impl Flows {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Purpose {
+    Mail,
+    Calendar,
+}
+
+/// The scopes every Google calendar request needs; a mailbox sign-in asks for
+/// them too.
+const CALENDAR_SCOPES: [&str; 2] = [
+    "https://www.googleapis.com/auth/calendar.events",
+    // Calendar discovery lists the account's calendars; OAuth.SCOPES asks
+    // for it and AuthManager refuses a grant without it, so this does too.
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+];
+
+/// The refused scope, if the token answer lacks one of `required`.
+fn missing_scope(token: &Value, required: &[&str]) -> Result<(), &'static str> {
+    let granted = token["scope"].as_str().unwrap_or("");
+    for scope in required {
+        if !granted.split_whitespace().any(|granted| granted == *scope) {
+            return Err("auth_missing_scope");
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the refresh token in the keyring under `account` and takes it out of
+/// the answer the UI sees.
+async fn keep_grant(
+    response: &mut Value,
+    token: &mut Value,
+    client_id: &str,
+    account: &str,
+) -> Result<(), &'static str> {
+    let Some(refresh) = token["refresh_token"].as_str().filter(|s| !s.is_empty()) else {
+        return Err("auth_offline_access_missing");
+    };
+    credentials::store_google(client_id, account, refresh).await?;
+    // The grant is already saved to the verified address, before the UI
+    // starts any requests; never create an unnamed keyring item.
+    token
+        .as_object_mut()
+        .ok_or("auth_invalid_response")?
+        .remove("refresh_token");
+    response["body"] = Value::String(token.to_string());
+    Ok(())
+}
+
+fn token_of(response: &Value) -> Result<Value, &'static str> {
+    serde_json::from_str(response["body"].as_str().ok_or("auth_invalid_response")?)
+        .map_err(|_| "auth_invalid_response")
+}
+
+fn valid_address(address: &str) -> bool {
+    address.contains('@')
+        && address.len() <= 1024
+        && !address.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// A Google account used only for its calendars, such as one signed up with
+/// an address that is not Gmail. Google names the primary calendar after the
+/// account's address, so that names the grant.
+async fn finish_google_calendar(
+    mut response: Value,
+    client_id: &str,
+) -> Result<Value, &'static str> {
+    if response["status"] != 200 {
+        return Ok(response);
+    }
+    let mut token = token_of(&response)?;
+    missing_scope(&token, &CALENDAR_SCOPES)?;
+    let access = token["access_token"]
+        .as_str()
+        .ok_or("auth_invalid_response")?;
+    let account = crate::calendar::google_primary_address(access).await?;
+    if !valid_address(&account) {
+        return Err("auth_invalid_profile");
+    }
+    keep_grant(&mut response, &mut token, client_id, &account).await?;
+    response["profile"] = json!({"emailAddress": account});
+    Ok(response)
+}
+
 async fn finish_google(mut response: Value, client_id: &str) -> Result<Value, &'static str> {
     if response["status"] != 200 {
         return Ok(response);
     }
-    let mut token: Value =
-        serde_json::from_str(response["body"].as_str().ok_or("auth_invalid_response")?)
-            .map_err(|_| "auth_invalid_response")?;
-    let granted = token["scope"].as_str().unwrap_or("");
-    for required in [
-        "https://www.googleapis.com/auth/gmail.modify",
-        "https://www.googleapis.com/auth/gmail.send",
-        "https://www.googleapis.com/auth/calendar.events",
-        // Calendar discovery lists the account's calendars; OAuth.SCOPES asks
-        // for it and AuthManager refuses a grant without it, so this does too.
-        "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
-    ] {
-        if !granted.split_whitespace().any(|scope| scope == required) {
-            return Err("auth_missing_scope");
-        }
-    }
+    let mut token = token_of(&response)?;
+    missing_scope(
+        &token,
+        &[
+            "https://www.googleapis.com/auth/gmail.modify",
+            "https://www.googleapis.com/auth/gmail.send",
+        ],
+    )?;
+    missing_scope(&token, &CALENDAR_SCOPES)?;
     let access = token["access_token"]
         .as_str()
         .ok_or("auth_invalid_response")?;
     let profile = crate::providers::gmail_http::get(&["profile"], &[], access).await?;
     let account = profile["emailAddress"]
         .as_str()
-        .filter(|s| {
-            s.contains('@')
-                && s.len() <= 1024
-                && !s.chars().any(|c| c.is_control() || c.is_whitespace())
-        })
-        .ok_or("auth_invalid_profile")?;
-    if let Some(refresh) = token["refresh_token"].as_str().filter(|s| !s.is_empty()) {
-        credentials::store_google(client_id, account, refresh).await?;
-        // The grant is already saved to the verified mailbox, before the UI
-        // starts any mailbox requests; never create an unnamed keyring item.
-        token
-            .as_object_mut()
-            .ok_or("auth_invalid_response")?
-            .remove("refresh_token");
-        response["body"] = Value::String(token.to_string());
-    } else {
-        return Err("auth_offline_access_missing");
-    }
+        .filter(|s| valid_address(s))
+        .ok_or("auth_invalid_profile")?
+        .to_owned();
+    keep_grant(&mut response, &mut token, client_id, &account).await?;
     response["profile"] = profile;
     Ok(response)
 }

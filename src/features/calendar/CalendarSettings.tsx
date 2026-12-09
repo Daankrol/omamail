@@ -1,5 +1,6 @@
 // Settings → Calendars (CalendarSettings.qml): which calendars show and in
-// what color, connecting a mailbox's calendars or a CalDAV one, the default
+// what color, connecting a mailbox's calendars, a Google account's calendars
+// alone (an account without Gmail) or a CalDAV one, the default
 // calendar for new events, where a mail-only mailbox saves accepted
 // invitations, and reminders. Every change goes through the calendar's one
 // controller (calendars.json) or `calendarSettings` (the app's settings);
@@ -8,6 +9,9 @@
 import { View, Text, cleanup, computed, signal, untracked } from "nsh";
 import { app } from "../../app/store";
 import * as Invitations from "../../mail/calendar/invitations";
+import * as Google from "../../mail/providers/google";
+import { Abort, googleCalendarSignIn, googleClient, openExternal, writeClientFile } from "../accounts/flows";
+import { settings } from "../settings/store";
 import * as Sources from "../../mail/calendar/sources";
 import type { AccountSummary, CalendarSource } from "../../mail/calendar/types";
 import {
@@ -31,7 +35,12 @@ function discoverable(): Summary[] {
 }
 
 function providerName(account: Summary): string {
+  if (account.calendarOnly) return "Google Calendar";
   return account.calendarProvider === "icloud" ? "iCloud" : account.calendarProvider === "google" ? "Google" : "Microsoft";
+}
+
+function calendarOnly(id: string): boolean {
+  return summaries().some((account) => account.calendarOnly && String(account.id) === String(id || ""));
 }
 
 function accountLabel(source: { accountId?: string }): string {
@@ -100,6 +109,15 @@ export function CalendarSettings(props: CalendarSettingsProps = {}) {
   const result = signal<{ ok: boolean; text: string }>({ ok: true, text: "" });
   const draft = { name: signal(""), url: signal(""), username: signal(""), password: signal("") };
   const rowPassword = signal("");
+  // Connecting a Google account for its calendars alone: the browser sign-in,
+  // and the OAuth client it needs once when there is none yet.
+  const googleBusy = signal(false);
+  const googleError = signal("");
+  const clientNeeded = signal(false);
+  const clientId = signal("");
+  const clientSecret = signal("");
+  let googleFlow = new Abort();
+  cleanup(() => googleFlow.stop());
 
   const busy = () => controller.savingSource() || controller.discoveringCalendars();
   /** Both editors' Cancel: offered unless a save is past its password check. */
@@ -149,6 +167,58 @@ export function CalendarSettings(props: CalendarSettingsProps = {}) {
   });
   cleanup(() => { offSaved(); offDiscovered(); });
 
+  /** Signs a Google account in for its calendars alone; `hint` names the
+   * account to sign in again, "" connects a new one. */
+  async function connectGoogle(hint: string) {
+    if (untracked(googleBusy)) return;
+    result.set({ ok: true, text: "" });
+    googleError.set("");
+    setupError.set("");
+    const found = await googleClient(hint);
+    if (!Google.isConfigured(found.client)) { clientNeeded.set(true); return; }
+    clientNeeded.set(false);
+    googleBusy.set(true);
+    googleFlow = new Abort();
+    const signed = await googleCalendarSignIn(found.client, settings.oauthPort(), hint, googleFlow);
+    if (googleFlow.stopped) return;
+    googleBusy.set(false);
+    if (!signed.ok) { if (signed.error) googleError.set(signed.error); return; }
+    if (hint !== "" && signed.email.toLowerCase() !== hint.toLowerCase()) {
+      googleError.set("Signed in as " + signed.email + ", not " + hint + ". Sign in with " + hint);
+      return;
+    }
+    setupAccount.set(signed.email.toLowerCase());
+    setupComplete.set(false);
+    const problem = controller.connectGoogleCalendar(signed.email);
+    if (problem) googleError.set(problem);
+  }
+
+  function saveClientAndConnect() {
+    const secret = untracked(clientSecret).trim();
+    const parsed = Google.parse(untracked(clientId).trim() + (secret === "" ? "" : "\n" + secret));
+    if (!parsed.ok) { googleError.set(parsed.error); return; }
+    if (!writeClientFile(Google.serialize(parsed.client))) {
+      googleError.set("Could not save the OAuth client to credentials.json");
+      return;
+    }
+    clientId.set("");
+    clientSecret.set("");
+    void connectGoogle("");
+  }
+
+  async function disconnectGoogle(email: string) {
+    if (untracked(busy) || untracked(googleBusy)) return;
+    const { client } = await googleClient(email);
+    const problem = await controller.disconnectGoogleCalendar(email, client.clientId);
+    result.set(problem ? { ok: false, text: problem } : { ok: true, text: "Disconnected " + email });
+  }
+
+  function signInAgain() {
+    const account = untracked(setupAccount);
+    if (calendarOnly(account)) void connectGoogle(account);
+    else app.openPage("setup");
+  }
+
   function discover(account: Summary) {
     result.set({ ok: true, text: "" });
     colorEditing.set("");
@@ -164,7 +234,8 @@ export function CalendarSettings(props: CalendarSettingsProps = {}) {
     if (!account.signedIn) return "Sign in...";
     if (controller.discoveringCalendars() && controller.discoveringAccountId() === String(account.id || "")) return "Finding...";
     const google = account.calendarProvider === "google";
-    const base = accountCalendars(account.id).length > 0 ? "Refresh calendars" : google ? "Enable Google Calendar" : "Find calendars";
+    const base = accountCalendars(account.id).length > 0 ? "Refresh calendars"
+      : google && !account.calendarOnly ? "Enable Google Calendar" : "Find calendars";
     return base + (google ? "..." : "");
   }
 
@@ -291,8 +362,12 @@ export function CalendarSettings(props: CalendarSettingsProps = {}) {
                   title={String(account().email || account().label || "")}
                   description={providerName(account()) + " · " + (!account().signedIn ? "Sign in to connect calendars"
                     : calendars().length > 0 ? calendars().length + (calendars().length === 1 ? " calendar" : " calendars")
-                      : "Uses this mailbox's sign-in")}
+                      : account().calendarOnly ? "No mailbox, calendars only" : "Uses this mailbox's sign-in")}
                 >
+                  <If when={account().calendarOnly}>
+                    <Button testID="calendar-google-disconnect" size="small" variant="danger" label="Disconnect"
+                      disabled={busy() || googleBusy()} onPress={() => void disconnectGoogle(String(account().id))} />
+                  </If>
                   <Button
                     testID={"calendar-discover-" + String(account().calendarProvider || "account()")}
                     size="small"
@@ -319,7 +394,7 @@ export function CalendarSettings(props: CalendarSettingsProps = {}) {
             <View class="flex-row flex-wrap gap-1.5">
               <Button size="small" label="Check again" disabled={busy()}
                 onPress={() => controller.discoverAccountCalendars(untracked(setupAccount))} />
-              <Button size="small" label="Sign in again..." onPress={() => app.openPage("setup")} />
+              <Button size="small" label="Sign in again..." disabled={googleBusy()} onPress={signInAgain} />
             </View>
           </View>
         </If>
@@ -354,10 +429,40 @@ export function CalendarSettings(props: CalendarSettingsProps = {}) {
         </If>
 
         <If when={!adding()}>
-          <View class="items-start py-3">
+          <View class="flex-row flex-wrap items-start gap-1.5 py-3">
+            <Button testID="calendar-connect-google" icon="plus" label={googleBusy() ? "Waiting for Google..." : "Connect Google Calendar..."}
+              loading={googleBusy()} disabled={busy() || googleBusy()} onPress={() => void connectGoogle("")} />
             <Button testID="calendar-connect-caldav" icon="plus" label="Connect a CalDAV calendar..." disabled={busy()}
               onPress={() => { colorEditing.set(""); passwordEditing.set(""); adding.set(true); }} />
           </View>
+        </If>
+        <If when={googleBusy()}>
+          <View class="flex-row items-center gap-1.5">
+            <Hint text="Finish signing in on Google's page in your browser." />
+            <Button size="small" variant="ghost" label="Cancel" onPress={() => { googleFlow.stop(); googleBusy.set(false); }} />
+          </View>
+        </If>
+        <If when={clientNeeded()}>
+          <View testID="calendar-google-client" class="gap-1.5">
+            <Hint text="Google Calendar signs in with an OAuth client you create once in Google Cloud. Enable the Google Calendar API, add your Google address as a test user on the consent screen and press Publish app, then create an OAuth client with application type Desktop app. Its client works for Gmail too." />
+            <View class="flex-row flex-wrap gap-1.5">
+              <Button size="small" label="Enable the Calendar API..." onPress={() => void openExternal(Google.CALENDAR_API_URL)} />
+              <Button size="small" label="Consent screen..." onPress={() => void openExternal(Google.CONSENT_SCREEN_URL)} />
+              <Button size="small" label="Create the client..." onPress={() => void openExternal(Google.CLOUD_CLIENT_URL)} />
+            </View>
+            <Input placeholder="Client ID, or the JSON file from Google Cloud" accessibilityLabel="Google client ID"
+              value={clientId()} onChange={(e) => clientId.set(e.value)} />
+            <Input masked placeholder="Client secret" accessibilityLabel="Google client secret"
+              value={clientSecret()} onChange={(e) => clientSecret.set(e.value)} onSubmit={saveClientAndConnect} />
+            <View class="flex-row gap-1.5">
+              <Button variant="primary" label="Save and sign in..." disabled={clientId().trim() === "" || googleBusy()}
+                onPress={saveClientAndConnect} />
+              <Button variant="ghost" label="Cancel" onPress={() => { clientNeeded.set(false); googleError.set(""); }} />
+            </View>
+          </View>
+        </If>
+        <If when={googleError() !== ""}>
+          <Hint testID="calendar-google-error" tone="danger" text={googleError()} />
         </If>
         <If when={adding()}>
           <View testID="calendar-caldav-form" class="gap-1.5">

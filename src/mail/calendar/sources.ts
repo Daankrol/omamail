@@ -367,16 +367,21 @@ export function applyDiscovery(list: SourceList | null | undefined, result?: unk
   return next
 }
 
+// A mailbox's calendars, the hand-added ones, and those of every account in
+// `everywhere`: Google accounts connected for their calendars alone belong to
+// no mailbox, so they show beside each one as a CalDAV calendar does.
 export function forAccount(list: SourceList | null | undefined, accountId?: unknown,
-    invitationCalendarId?: string | null): SourceList {
+    invitationCalendarId?: string | null, everywhere?: string[] | null): SourceList {
   var source = list || emptyList()
   var wanted = trimmed(accountId)
   if (wanted === "") return copyList(source)
+  var shared = Array.isArray(everywhere) ? everywhere : []
   var next = emptyList()
   var values = Array.isArray(source.sources) ? source.sources : []
   for (var i = 0; i < values.length; i++) {
     if (!values[i]) continue
     if (!comesWithAccount(values[i]) || trimmed(values[i].accountId) === wanted
+        || (values[i].kind === "google" && shared.indexOf(trimmed(values[i].accountId).toLowerCase()) >= 0)
         || (invitationCalendarId && values[i].id === invitationCalendarId))
       next = add(next, values[i])
   }

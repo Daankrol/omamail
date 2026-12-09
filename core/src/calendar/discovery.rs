@@ -125,6 +125,38 @@ fn google_calendar(account: &str, value: &Value) -> Result<Value, &'static str> 
     }))
 }
 
+/// The address a Google account's primary calendar is named after: the
+/// account's own. A calendar-only sign-in has no Gmail profile to ask.
+pub async fn google_primary_address(token: &str) -> Result<String, &'static str> {
+    let url =
+        Url::parse("https://www.googleapis.com/calendar/v3/users/me/calendarList/primary").unwrap();
+    let response = super::client()?
+        .get(url)
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|_| "calendar_network_failed")?;
+    if matches!(response.status().as_u16(), 401 | 403) {
+        return Err("calendar_auth_refused");
+    }
+    if !response.status().is_success() {
+        return Err("calendar_request_failed");
+    }
+    let payload: Value = serde_json::from_str(&response_body(response).await?)
+        .map_err(|_| "calendar_invalid_response")?;
+    primary_address(&payload)
+}
+
+fn primary_address(payload: &Value) -> Result<String, &'static str> {
+    if payload["primary"] != true {
+        return Err("calendar_invalid_response");
+    }
+    bounded_text(payload, "id")
+        .filter(|id| id.contains('@') && !id.chars().any(char::is_whitespace))
+        .map(|id| id.to_lowercase())
+        .ok_or("calendar_invalid_response")
+}
+
 async fn google_pages(account: &str, token: &str) -> Result<Value, &'static str> {
     let origin =
         Url::parse("https://www.googleapis.com/calendar/v3/users/me/calendarList").unwrap();
@@ -650,6 +682,23 @@ mod tests {
             source["sourceId"],
             google_calendar("other@example.org", &json!({"id":"team@example.org"})).unwrap()["sourceId"]
         );
+    }
+
+    #[test]
+    fn primary_address_needs_the_primary_calendar_and_an_address() {
+        assert_eq!(
+            primary_address(&json!({"id":"Me@Example.org","primary":true})),
+            Ok("me@example.org".into())
+        );
+        for payload in [
+            json!({"id":"me@example.org"}),
+            json!({"id":"team@example.org","primary":false}),
+            json!({"id":"not an address","primary":true}),
+            json!({"id":"me @example.org","primary":true}),
+            json!({"primary":true}),
+        ] {
+            assert_eq!(primary_address(&payload), Err("calendar_invalid_response"));
+        }
     }
 
     #[test]

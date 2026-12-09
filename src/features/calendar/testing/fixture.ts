@@ -7,6 +7,7 @@
 import { prefs } from "../../../app/prefs";
 import { usePreviewBackend } from "../../../backend/client";
 import * as Sources from "../../../mail/calendar/sources";
+import { previewMode } from "../../accounts/flows";
 import { useMemoryCalendarConfig } from "../controller";
 
 function at(dayOffset: number, hour: number, minute = 0): string {
@@ -51,11 +52,17 @@ export const FIXTURE_CALENDARS = JSON.stringify({
   ] as Array<Record<string, unknown>>).map((source) => ({ ...source, id: source.id ?? Sources.sourceId(source) })),
 });
 
+/** A google-calendars.json: a made-up Google account with no Gmail,
+ * connected for its calendars alone. */
+export const FIXTURE_CONNECTIONS = JSON.stringify({ version: 1, accounts: [{ email: "sam@example.org" }] });
+
 /** Installs the fixture. Call before mounting. `calendars` is calendars.json
- * (null: none added, the mailbox's primary calendar only). */
-export function useCalendarFixture(calendars: string | null = null): void {
+ * (null: none added, the mailbox's primary calendar only); `connections` is
+ * google-calendars.json (null: no calendar-only Google account). */
+export function useCalendarFixture(calendars: string | null = null, connections: string | null = null): void {
   prefs.useMemory();
-  useMemoryCalendarConfig(calendars);
+  previewMode();
+  useMemoryCalendarConfig(calendars, connections);
   usePreviewBackend((method, params: { operation?: string; eventId?: string }) => {
     if (method === "calendar.request") {
       if (params.operation === "list") return { status: 200, body: JSON.stringify({ items: FIXTURE_EVENTS }) };

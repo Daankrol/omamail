@@ -157,11 +157,25 @@ export async function gmailStoreGrant(accountId: string, clientId: string, refre
 }
 
 /** auth.begin, the browser, auth.poll every 500 ms; 180 s at most. The backend keeps the refresh token. */
-export async function gmailSignIn(
+export function gmailSignIn(client: Google.Client, port: number, loginHint: string, abort: Abort): Promise<GmailResult> {
+  return googleSignIn(client, port, loginHint, abort, "mail");
+}
+
+/**
+ * Signs in a Google account for its calendars alone: no Gmail access is asked
+ * for, and the backend names the grant after the account's primary calendar,
+ * so an account without Gmail can connect. The backend keeps the refresh token.
+ */
+export function googleCalendarSignIn(client: Google.Client, port: number, loginHint: string, abort: Abort): Promise<GmailResult> {
+  return googleSignIn(client, port, loginHint, abort, "calendar");
+}
+
+async function googleSignIn(
   client: Google.Client,
   port: number,
   loginHint: string,
   abort: Abort,
+  purpose: "mail" | "calendar",
 ): Promise<GmailResult> {
   if (!Google.isConfigured(client)) return { ok: false, error: "Connect a Google Cloud OAuth client first", email: "", refreshToken: "" };
   const normalized = Google.normalizedPort(port);
@@ -171,8 +185,9 @@ export async function gmailSignIn(
       clientId: client.clientId,
       clientSecret: client.clientSecret,
       port: normalized,
-      scopes: Google.SCOPES.concat(Google.OPTIONAL_SCOPES),
+      scopes: purpose === "calendar" ? Google.CALENDAR_SCOPES : Google.SCOPES.concat(Google.OPTIONAL_SCOPES),
       loginHint,
+      ...(purpose === "calendar" ? { purpose } : {}),
     });
     flow = String(begun?.id ?? "");
     if (abort.stopped) {
@@ -219,7 +234,7 @@ export async function gmailSignIn(
     if (result && result.pending) continue;
     const status = Number(result?.status) || 0;
     if (status < 200 || status >= 300) return { ok: false, error: Google.SIGN_IN_GENERIC, email: "", refreshToken: "" };
-    const problem = Google.grantProblem(result?.body);
+    const problem = Google.grantProblem(result?.body, purpose === "calendar" ? Google.CALENDAR_SCOPES : Google.SCOPES);
     if (problem) return { ok: false, error: Google.redact(problem), email: "", refreshToken: "" };
     const email = String(result?.profile?.emailAddress ?? "").trim();
     if (!email) return { ok: false, error: Google.SIGN_IN_SENTENCES.auth_invalid_profile, email: "", refreshToken: "" };
