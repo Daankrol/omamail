@@ -28,3 +28,27 @@ export function bringToFront(id = "main"): boolean {
     return false;
   }
 }
+
+/** How long a notification press leaves the platform to show the window
+ * before asking for attention. */
+const PLATFORM_SHOW_MS = 300;
+
+/** Brings the window forward after a notification press.
+ *
+ * The platform already brings the app to the front on a press (NSH's
+ * `Notifications.on("press")`): on Linux it maps the hidden window, though
+ * without focus. A `focus()` on top of that maps the window a second time,
+ * two toplevels on Hyprland, the newer one laid out at the older one's
+ * size, so its dialogs sit off-centre and take no clicks. So only ask for
+ * attention once the platform's show has landed: the desktop focuses a
+ * window that asks right after its notification was pressed (Omarchy's
+ * notifications do). */
+export function bringToFrontOnceShown(id = "main"): void {
+  setTimeout(() => {
+    try {
+      (windows().find((w) => w.id === id) ?? windows()[0])?.requestAttention();
+    } catch {
+      // No desktop windows (mobile, the web): nothing to raise.
+    }
+  }, PLATFORM_SHOW_MS);
+}

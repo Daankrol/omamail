@@ -25,7 +25,7 @@ import { mailboxStore } from "../mailbox/store";
 import { openMovePicker } from "../mailbox/MessagePicker";
 import { toast } from "../../ui";
 import { PendingFlags } from "../../mail/pendingFlags";
-import { bringToFront } from "../../shell/windowFocus";
+import { bringToFrontOnceShown } from "../../shell/windowFocus";
 import * as Sections from "../../mail/sections";
 
 // ------------------------------------------------------------------ settings
@@ -952,7 +952,7 @@ function openNotification(id: string) {
     app.select(id);
   });
   // Qt's WindowFocus: the person pressed the notification to see this message.
-  bringToFront();
+  bringToFrontOnceShown();
 }
 
 try {
