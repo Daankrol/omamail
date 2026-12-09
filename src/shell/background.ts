@@ -2,8 +2,8 @@
 // closing the window hides it and the app keeps checking mail, with an icon
 // in the system tray (a StatusNotifierItem on Linux: the Omarchy bar shows it)
 // that shows the window again, checks mail now, or quits. Started with
-// `--background` (at login), the window hides as soon as it has mounted.
-import { effect } from "nsh";
+// `--background` (at login), the window hides once it has first shown.
+import { effect, untracked } from "nsh";
 import { Application, Tray, Window } from "nsh/desktop";
 import { Backend } from "omamail-native";
 import trayIcon from "../../assets/icon.png";
@@ -29,10 +29,28 @@ function launchedInBackground(): boolean {
   }
 }
 
-/** Hides the window of a `--background` launch once it is on screen. */
+/** How long a `--background` launch waits for its window to show before it
+ * hides it anyway. */
+const SHOW_TIMEOUT_MS = 3000;
+
+/** Hides the window of a `--background` launch once it is on screen.
+ *
+ * Not before: a GTK window hidden before it was ever mapped and focused
+ * comes back from the tray with its text fields dead to the keyboard under
+ * an input method (fcitx5 over Wayland text-input): the field takes the
+ * caret but no typed text. Hidden after it has shown, it comes back whole,
+ * as closing and reopening it from the tray does. */
 export function hideIfLaunchedInBackground() {
   if (!launchedInBackground()) return;
-  setTimeout(() => Window.get("main")?.hide(), 0);
+  const started = Date.now();
+  const poll = setInterval(() => {
+    const state = untracked(() => Window.get("main")?.state() ?? null);
+    const shown = !!state?.visible && state.focused;
+    if (!shown && Date.now() - started < SHOW_TIMEOUT_MS) return;
+    clearInterval(poll);
+    // A moment later, so the platform finishes focusing it first.
+    setTimeout(() => Window.get("main")?.hide(), 100);
+  }, 50);
 }
 
 /** Keeps the tray icon in step with the unread count, for as long as the app runs. */
