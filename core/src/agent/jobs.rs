@@ -939,6 +939,18 @@ fn refresh_page(store: &Store, page: Vec<Value>) -> Result<Vec<Value>> {
         .collect()
 }
 
+/// A whole, non-negative number from the app. JavaScript has no integers
+/// past 2^53 and the app host passes such numbers on as floats (a job's
+/// nanosecond `createdOrder`, ~1.8e18), so a float with no fraction counts.
+fn whole(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|f| f.is_finite() && *f >= 0.0 && f.fract() == 0.0 && *f <= u64::MAX as f64)
+            .map(|f| f as u64)
+    })
+}
+
 fn bounded_projection_jobs(jobs: &[Value]) -> Result<()> {
     if jobs.len() > 40 {
         return Err("agent_invalid_jobs");
@@ -956,7 +968,7 @@ fn bounded_projection_jobs(jobs: &[Value]) -> Result<()> {
                     }
                 }
                 "created" | "createdOrder" | "updated" | "pid" | "displayVersion" => {
-                    value.as_u64().ok_or("agent_invalid_jobs")?;
+                    whole(value).ok_or("agent_invalid_jobs")?;
                 }
                 "resultReady" | "canContinue" | "stopUnconfirmed" => {
                     value.as_bool().ok_or("agent_invalid_jobs")?;
@@ -1035,9 +1047,8 @@ pub fn projection(params: &Value) -> Result<Value> {
     let mut accounts: std::collections::BTreeMap<String, serde_json::Map<String, Value>> =
         std::collections::BTreeMap::new();
     let order = |j: &Value| {
-        j["createdOrder"].as_u64().unwrap_or(
-            j["created"]
-                .as_u64()
+        whole(&j["createdOrder"]).unwrap_or(
+            whole(&j["created"])
                 .unwrap_or(0)
                 .saturating_mul(1_000_000_000),
         )
@@ -1300,6 +1311,17 @@ mod tests {
             assert!(validate_payload(&bad).is_err());
         }
         assert!(validate_payload(&json!({"parent":"a".repeat(32),"prompt":"next"})).is_ok());
+    }
+    #[test]
+    fn projection_takes_a_nanosecond_order_that_came_back_as_a_float() {
+        // The app host hands numbers past 2^53 to Rust as floats.
+        let order = 1_796_842_356_871_723_800u64;
+        let older = json!({"id":"1","accountId":"a","messageId":"m","state":"done","createdOrder":(order - 5_000_000_000) as f64});
+        let newer = json!({"id":"2","accountId":"a","messageId":"m","state":"done","createdOrder":order as f64,"created":1_796_842_356u64});
+        let p = projection(&json!({"jobs":[older.clone(),newer.clone()],"before":[older,newer],"accountId":"a"})).unwrap();
+        assert_eq!(p["byMessage"]["m"]["id"], "2");
+        let fraction = json!({"id":"3","accountId":"a","messageId":"m","state":"done","createdOrder":1.5});
+        assert_eq!(projection(&json!({"jobs":[fraction],"accountId":"a"})), Err("agent_invalid_jobs"));
     }
     #[test]
     fn projection_is_account_bound_and_acknowledgement_is_not_persisted() {
