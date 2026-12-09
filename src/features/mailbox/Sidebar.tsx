@@ -270,7 +270,7 @@ export function MailboxSidebar(props: MailboxSidebarProps = {}) {
 
   return (
     <View testID="mailbox-sidebar" class="flex-1" accessibilityLabel="Mailboxes" role="navigation">
-      <Scroll class="flex-1" contentClass={cx(sizedBox("pt-1.5", "pt", 6), sizedBox("pb-2", "pb", 8))}>
+      <Scroll smoothWheel class="flex-1" contentClass={cx(sizedBox("pt-1.5", "pt", 6), sizedBox("pb-2", "pb", 8))}>
         <NavList accessibilityLabel="Mailboxes and labels" roving={roving} class="gap-0.5">
         <FocusedRow collapsed={collapsed()} />
         <Each of={mailboxStore.mailboxes()} key={(b: MailboxEntry) => b.key}>

@@ -467,6 +467,7 @@ function Message() {
     <View class="flex-1" onLayout={(e) => width.set(e.bounds.size.width)}>
       <Scroll
         testID="messageBodyScroller"
+        smoothWheel
         class="flex-1"
         ref={(ref) => (scroll = ref)}
         onLayout={(e) => viewport.set(e.bounds.size.height)}

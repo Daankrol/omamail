@@ -142,6 +142,7 @@ export function MessageList() {
       <If when={!skeleton()} else={<ListSkeleton />}>
         <List
           testID="message-list"
+          smoothWheel
           role="list"
           accessibilityLabel="Messages"
           ref={(node) => (listRef = node)}
