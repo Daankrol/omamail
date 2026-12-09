@@ -144,3 +144,10 @@ test("a Graph code is held to the mailbox's own account", () => {
   expect(Microsoft.missingGraphScope("Calendars.ReadWrite")).toBe(true);
   expect(Microsoft.graphRefusedMessage("x")).toContain("Mail.Send and Calendars.ReadWrite");
 });
+
+test("a refused Google code exchange names a bad client or a missing secret", () => {
+  expect(Google.tokenErrorMessage('{"error":"invalid_client","error_description":"The OAuth client was not found."}')).toContain("refused the OAuth client");
+  expect(Google.tokenErrorMessage('{"error":"invalid_request","error_description":"client_secret is missing."}')).toContain("secret");
+  expect(Google.tokenErrorMessage('{"error":"invalid_grant"}')).toBe(Google.SIGN_IN_GENERIC);
+  expect(Google.tokenErrorMessage("not json")).toBe(Google.SIGN_IN_GENERIC);
+});
