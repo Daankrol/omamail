@@ -139,6 +139,10 @@ pub struct SendRequest {
     pub attachments: Vec<AttachmentInput>,
     pub execute: bool,
     pub send_id: Option<String>,
+    /// Message-ID being answered; sets In-Reply-To so the reply joins its thread.
+    pub in_reply_to: String,
+    /// Space-separated Message-IDs of the thread; defaults to in_reply_to.
+    pub references: String,
 }
 
 fn params_object<'a>(
@@ -321,11 +325,18 @@ impl TryFrom<&Value> for SendRequest {
                 "attachments",
                 "execute",
                 "sendId",
+                "inReplyTo",
+                "references",
             ],
         )?;
         let from = optional_string(object, "from", "")?;
         let subject = optional_string(object, "subject", "")?;
-        if from.chars().any(char::is_control) || subject.chars().any(char::is_control) {
+        let in_reply_to = optional_string(object, "inReplyTo", "")?;
+        let references = optional_string(object, "references", "")?;
+        if [&from, &subject, &in_reply_to, &references]
+            .iter()
+            .any(|text| text.chars().any(char::is_control))
+        {
             return Err("invalid_params");
         }
         let attachments = match object.get("attachments") {
@@ -376,6 +387,8 @@ impl TryFrom<&Value> for SendRequest {
                     opaque_id(value)
                 })
                 .transpose()?,
+            in_reply_to,
+            references,
         })
     }
 }

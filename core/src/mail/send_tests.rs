@@ -16,6 +16,8 @@ fn request() -> SendRequest {
         attachments: vec![],
         execute: false,
         send_id: None,
+        in_reply_to: String::new(),
+        references: String::new(),
     }
 }
 

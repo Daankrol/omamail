@@ -138,6 +138,12 @@ pub(super) struct Send {
     from: String,
     #[arg(long, default_value = "")]
     subject: String,
+    /// Message-ID being answered (with angle brackets); threads the reply
+    #[arg(long, value_name = "MESSAGE_ID", default_value = "")]
+    in_reply_to: String,
+    /// Space-separated Message-IDs of the thread so far (defaults to --in-reply-to)
+    #[arg(long, value_name = "MESSAGE_IDS", default_value = "")]
+    references: String,
     /// Absolute regular-file path; repeat for additional attachments
     #[arg(long, value_name = "PATH")]
     attach: Vec<PathBuf>,
@@ -177,6 +183,8 @@ impl Send {
         params["bcc"] = json!(self.bcc);
         params["from"] = json!(self.from);
         params["subject"] = json!(self.subject);
+        params["inReplyTo"] = json!(self.in_reply_to);
+        params["references"] = json!(self.references);
         params["body"] = json!(body);
         params["attachments"] = json!(attachments);
         params["execute"] = json!(self.execution.execute);

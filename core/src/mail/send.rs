@@ -235,10 +235,19 @@ pub(crate) fn prepare(request: &SendRequest, aliases: &Value) -> Result<Prepared
         .iter()
         .map(|input| attachment(input, &mut total))
         .collect::<Result<Vec<_>>>()?;
+    let mut preview = json!({"dryRun":true,"executed":false,"accountId":request.account.id,"from":display(email,name),"to":to,"cc":cc,"bcc":bcc,"subject":request.subject,"body":request.body,"attachments":attachments.iter().map(|file|json!({"name":file["filename"],"size":file["size"]})).collect::<Vec<_>>()});
+    if !request.in_reply_to.is_empty() {
+        preview["inReplyTo"] = json!(request.in_reply_to);
+        preview["references"] = json!(if request.references.is_empty() {
+            &request.in_reply_to
+        } else {
+            &request.references
+        });
+    }
     Ok(Prepared {
         account: request.account.clone(),
-        fields: json!({"from":email,"fromName":name,"to":to.join(", "),"cc":cc.join(", "),"bcc":bcc.join(", "),"subject":request.subject,"body":request.body,"attachments":attachments}),
-        preview: json!({"dryRun":true,"executed":false,"accountId":request.account.id,"from":display(email,name),"to":to,"cc":cc,"bcc":bcc,"subject":request.subject,"body":request.body,"attachments":attachments.iter().map(|file|json!({"name":file["filename"],"size":file["size"]})).collect::<Vec<_>>()}),
+        fields: json!({"from":email,"fromName":name,"to":to.join(", "),"cc":cc.join(", "),"bcc":bcc.join(", "),"subject":request.subject,"body":request.body,"attachments":attachments,"inReplyTo":request.in_reply_to,"references":request.references}),
+        preview,
     })
 }
 
