@@ -233,7 +233,7 @@ async function googleSignIn(
     if (abort.stopped) return { ok: false, error: "", email: "", refreshToken: "" };
     if (result && result.pending) continue;
     const status = Number(result?.status) || 0;
-    if (status < 200 || status >= 300) return { ok: false, error: Google.SIGN_IN_GENERIC, email: "", refreshToken: "" };
+    if (status < 200 || status >= 300) return { ok: false, error: Google.tokenErrorMessage(result?.body), email: "", refreshToken: "" };
     const problem = Google.grantProblem(result?.body, purpose === "calendar" ? Google.CALENDAR_SCOPES : Google.SCOPES);
     if (problem) return { ok: false, error: Google.redact(problem), email: "", refreshToken: "" };
     const email = String(result?.profile?.emailAddress ?? "").trim();

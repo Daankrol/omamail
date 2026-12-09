@@ -193,10 +193,26 @@ export function CalendarSettings(props: CalendarSettingsProps = {}) {
     if (problem) googleError.set(problem);
   }
 
+  /** A Desktop app client's token exchange needs its secret as well. */
+  const clientComplete = () => clientId().trim().charAt(0) === "{" || (clientId().trim() !== "" && clientSecret().trim() !== "");
+
+  /** Opens the client form with the saved client's ID, to fix or replace it. */
+  async function changeClient() {
+    const found = await googleClient("");
+    clientId.set(found.builtin ? "" : found.client.clientId);
+    clientSecret.set("");
+    googleError.set("");
+    clientNeeded.set(true);
+  }
+
   function saveClientAndConnect() {
     const secret = untracked(clientSecret).trim();
     const parsed = Google.parse(untracked(clientId).trim() + (secret === "" ? "" : "\n" + secret));
     if (!parsed.ok) { googleError.set(parsed.error); return; }
+    if (parsed.client.clientSecret === "") {
+      googleError.set("Add the client secret too. Google Cloud shows it beside the client ID, and the downloaded JSON file holds both");
+      return;
+    }
     if (!writeClientFile(Google.serialize(parsed.client))) {
       googleError.set("Could not save the OAuth client to credentials.json");
       return;
@@ -455,14 +471,21 @@ export function CalendarSettings(props: CalendarSettingsProps = {}) {
             <Input masked placeholder="Client secret" accessibilityLabel="Google client secret"
               value={clientSecret()} onChange={(e) => clientSecret.set(e.value)} onSubmit={saveClientAndConnect} />
             <View class="flex-row gap-1.5">
-              <Button variant="primary" label="Save and sign in..." disabled={clientId().trim() === "" || googleBusy()}
+              <Button variant="primary" label="Save and sign in..." disabled={!clientComplete() || googleBusy()}
                 onPress={saveClientAndConnect} />
               <Button variant="ghost" label="Cancel" onPress={() => { clientNeeded.set(false); googleError.set(""); }} />
             </View>
           </View>
         </If>
         <If when={googleError() !== ""}>
-          <Hint testID="calendar-google-error" tone="danger" text={googleError()} />
+          <View class="gap-1.5">
+            <Hint testID="calendar-google-error" tone="danger" text={googleError()} />
+            <If when={!clientNeeded()}>
+              <View class="items-start">
+                <Button testID="calendar-google-change-client" size="small" label="Change the OAuth client..." onPress={() => void changeClient()} />
+              </View>
+            </If>
+          </View>
         </If>
         <If when={adding()}>
           <View testID="calendar-caldav-form" class="gap-1.5">

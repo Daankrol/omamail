@@ -95,6 +95,22 @@ export function signInErrorMessage(error: unknown): string {
   return Object.prototype.hasOwnProperty.call(SIGN_IN_SENTENCES, code) ? SIGN_IN_SENTENCES[code] : SIGN_IN_GENERIC;
 }
 
+/** What a refused code exchange means: Google names a bad client or a missing secret by its error code. */
+export function tokenErrorMessage(body: unknown): string {
+  let code = "";
+  try {
+    const payload = typeof body === "string" ? JSON.parse(body) : body;
+    code = payload && typeof payload.error === "string" ? payload.error : "";
+  } catch {
+    code = "";
+  }
+  if (code === "invalid_client" || code === "unauthorized_client")
+    return "Google refused the OAuth client. Check its client ID and secret, and that it is a Desktop app client";
+  if (code === "invalid_request")
+    return "Google refused the sign-in request. Check that the OAuth client's secret is saved with its ID";
+  return SIGN_IN_GENERIC;
+}
+
 export function missingScopes(granted: unknown, required: string[] = SCOPES): string[] {
   const have = String(granted || "").split(/\s+/);
   return required.filter((scope) => have.indexOf(scope) < 0);
