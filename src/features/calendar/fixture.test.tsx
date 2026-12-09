@@ -149,6 +149,18 @@ test("Settings → Calendars lists the calendars and changes them only in memory
   assertGuarded(guard);
 });
 
+test("a Google account connected for its calendars alone is listed and disconnects in memory", async () => {
+  const { app, guard } = await openGuarded("./testing/ConnectedSettingsHarness.tsx", { width: 900, height: 1000 });
+  await app.waitFor("id:calendar-settings");
+  await app.waitFor("text:sam@example.org");
+  await app.waitFor("id:calendar-google-disconnect");
+  await app.waitFor("id:calendar-connect-google");
+  await app.press("id:calendar-google-disconnect");
+  await app.waitFor("text:Disconnected sam@example.org");
+  await app.waitUntil(() => !app.shows("id:calendar-google-disconnect"));
+  assertGuarded(guard);
+});
+
 for (const [name, calendar, settings] of [
   ["light", "./testing/Base16Light.tsx", "./testing/Base16SettingsLight.tsx"],
   ["dark", "./testing/Base16Dark.tsx", "./testing/Base16SettingsDark.tsx"],

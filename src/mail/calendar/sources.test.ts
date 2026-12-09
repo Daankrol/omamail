@@ -383,3 +383,14 @@ test("test_calendar_sources.js", () => {
   }
 
 });
+
+test("a calendar-only Google account's calendars show beside every mailbox", () => {
+  let list = sources.emptyList()
+  list = sources.add(list, { id: "google:sam@example.org", kind: "google", accountId: "sam@example.org", name: "Sam" })
+  list = sources.add(list, { id: "google:jane@example.com", kind: "google", accountId: "jane@example.com", name: "Jane" })
+  const ids = (value: SourceList) => value.sources.map((source) => source.id)
+  assert.deepStrictEqual(ids(sources.forAccount(list, "imap:me@example.net")), [])
+  assert.deepStrictEqual(ids(sources.forAccount(list, "imap:me@example.net", null, ["sam@example.org"])), ["google:sam@example.org"])
+  assert.deepStrictEqual(ids(sources.forAccount(list, "jane@example.com", null, ["sam@example.org"])),
+    ["google:sam@example.org", "google:jane@example.com"])
+})

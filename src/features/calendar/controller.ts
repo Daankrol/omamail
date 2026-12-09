@@ -15,6 +15,7 @@ import * as Calendar from "../../mail/calendar/calendar";
 import * as Sources from "../../mail/calendar/sources";
 import * as Invitations from "../../mail/calendar/invitations";
 import * as Cache from "../../mail/calendar/cache";
+import * as Connections from "../../mail/calendar/connections";
 import { calendarProvider } from "../../mail/calendar/accounts";
 import { calendarSettings } from "./settings";
 
@@ -90,10 +91,49 @@ function emitter<A extends unknown[]>() {
   };
 }
 
-/** The accounts as the Qt client's `accountSummaries` named them. Accounts in
- * the list are signed in: a signed-out one is not offered by the shell. */
+/** Google accounts connected for their calendars alone (google-calendars.json),
+ * read when a calendar first starts. */
+const connections = signal<Connections.Connections>(Connections.empty());
+let connectionsRead = false;
+/** Fixtures only: google-calendars.json kept in memory. */
+let memoryConnections: { text: string | null } | null = null;
+
+function readConnections(): void {
+  if (connectionsRead) return;
+  connectionsRead = true;
+  let text: string | null = null;
+  try {
+    text = memoryConnections ? memoryConnections.text : Backend.readConfig(Connections.FILE);
+  } catch {
+    text = null;
+  }
+  connections.set(Connections.load(text));
+}
+
+/** Replaces google-calendars.json; "" or why it could not be written. */
+function writeConnections(next: Connections.Connections): string {
+  const text = Connections.serialize(next);
+  try {
+    if (memoryConnections) memoryConnections.text = text;
+    else Backend.writeConfig(Connections.FILE, text);
+  } catch (error) {
+    return errorText(error).message || "Could not save the calendar connection";
+  }
+  connections.set(next);
+  return "";
+}
+
+/** The Google accounts connected for their calendars alone, by address. */
+export function googleCalendarConnections(): string[] {
+  return Connections.emails(connections());
+}
+
+/** The accounts as the Qt client's `accountSummaries` named them, then the
+ * Google accounts connected for their calendars alone, which the calendar
+ * treats as one more Google account (`calendarOnly`). Accounts in the list
+ * are signed in: a signed-out one is not offered by the shell. */
 export function accountSummaries() {
-  return app.accounts().map((account) => ({
+  const mailboxes = app.accounts().map((account) => ({
     id: account.id,
     email: account.email,
     provider: account.provider,
@@ -102,7 +142,23 @@ export function accountSummaries() {
     name: account.label,
     signedIn: account.signedIn !== false,
     imap: account.imapHost ? { imapHost: account.imapHost } : undefined,
+    calendarOnly: false,
   }));
+  const calendarOnly = Connections.emails(connections())
+    // A Gmail mailbox already brings this account's calendars.
+    .filter((email) => !mailboxes.some((account) => account.id === email))
+    .map((email) => ({
+      id: email,
+      email,
+      provider: "gmail",
+      calendarProvider: "google" as const,
+      label: email,
+      name: email,
+      signedIn: true,
+      imap: undefined,
+      calendarOnly: true,
+    }));
+  return mailboxes.concat(calendarOnly);
 }
 
 function errorText(error: unknown): { message: string; data?: unknown } {
@@ -119,8 +175,11 @@ let memoryConfig: { text: string | null } | null = null;
  * starting from `text` (null: no calendars added). With `usePreviewBackend`
  * the calendar then reaches nothing on this machine.
  */
-export function useMemoryCalendarConfig(text: string | null = null): void {
+export function useMemoryCalendarConfig(text: string | null = null, connectionsText: string | null = null): void {
   memoryConfig = { text };
+  memoryConnections = { text: connectionsText };
+  connectionsRead = false;
+  connections.set(Connections.empty());
 }
 
 function readConfig(): string | null {
@@ -259,7 +318,7 @@ export function createCalendarController(options: { cacheName?: string; reminder
   const contextSources = computed<SourceList>(() => unified()
     ? availableSources()
     : Sources.forAccount(availableSources(), accountId(),
-      (Invitations.destination(calendarSettings.value(), accountId()) || {}).id));
+      (Invitations.destination(calendarSettings.value(), accountId()) || {}).id, googleCalendarConnections()));
   const calendarScope = computed(() => unified() && accountId() !== "" ? "__unified__" : accountId());
   const sourceGroups = computed(() => Sources.groupByAccount(contextSources(), summaries()));
   const writableSourceGroups = computed(() => Sources.writableGroups(sourceGroups()));
@@ -276,7 +335,7 @@ export function createCalendarController(options: { cacheName?: string; reminder
 
   function sourcesForAccount(wanted: string): SourceList {
     const available = untracked(availableSources);
-    return untracked(unified) ? available : Sources.forAccount(available, wanted);
+    return untracked(unified) ? available : Sources.forAccount(available, wanted, null, untracked(googleCalendarConnections));
   }
 
   function includedIds(list: SourceList): string[] {
@@ -864,6 +923,42 @@ export function createCalendarController(options: { cacheName?: string; reminder
     next();
   }
 
+  /** Lists a Google account signed in for its calendars alone, then finds
+   * its calendars to choose from. The grant is already in the keyring. */
+  function connectGoogleCalendar(email: string): string {
+    const address = Connections.address(email);
+    if (address === "") return "Google did not name the account";
+    if (app.accounts().some((account) => account.id === address)) {
+      // Its Gmail mailbox is already here and brings these calendars.
+      discoverAccountCalendars(address);
+      return "";
+    }
+    const error = writeConnections(Connections.add(untracked(connections), address));
+    if (error) return error;
+    discoverAccountCalendars(address);
+    return "";
+  }
+
+  /** Forgets a calendar-only Google account: its calendars, its entry and
+   * its grant. "" or why it could not. */
+  async function disconnectGoogleCalendar(email: string, clientId: string): Promise<string> {
+    const address = Connections.address(email);
+    if (address === "" || busyWithSources()) return "";
+    const error = writeConnections(Connections.remove(untracked(connections), address));
+    if (error) return error;
+    const list = untracked(sourceList);
+    const kept = { ...Sources.copyList(list), sources: list.sources.filter((source) =>
+      !(source.kind === "google" && String(source.accountId || "").toLowerCase() === address)) };
+    if (kept.sources.length !== list.sources.length) beginSourceWrite(kept, true);
+    if (!clientId) return "";
+    try {
+      await call("credentials.delete", { kind: "google-refresh-token", accountId: address, clientId });
+    } catch {
+      return "The calendars were removed, but the Google session could not be removed from the keyring";
+    }
+    return "";
+  }
+
   function removeCalendar(sourceId: string) {
     if (busyWithSources()) return;
     beginSourceWrite(Sources.remove(untracked(sourceList), sourceId), true);
@@ -1017,6 +1112,7 @@ export function createCalendarController(options: { cacheName?: string; reminder
   function start() {
     if (!started) {
       started = true;
+      readConnections();
       loadSources();
       cache.restore();
       cache.restored.on(() => {
@@ -1110,6 +1206,8 @@ export function createCalendarController(options: { cacheName?: string; reminder
     colorKeyFor,
     discoverableAccount,
     discoverAccountCalendars,
+    connectGoogleCalendar,
+    disconnectGoogleCalendar,
     chooseDiscovered,
     confirmDiscovery,
     zoomHours,

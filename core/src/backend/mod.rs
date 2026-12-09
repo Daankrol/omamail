@@ -413,11 +413,16 @@ impl Session {
                 .await?;
             let account = params["accountId"].as_str().ok_or("invalid_params")?;
             let mut addresses = vec![account.to_owned()];
-            if let Ok(aliases) = self
-                .gmail
-                .call("gmail.sendAs", &json!({"accountId":account}))
-                .await
-            {
+            // A Google account connected only for its calendars has no Gmail
+            // send-as addresses to ask for.
+            let aliases = if self.gmail.registered(account).await.unwrap_or(false) {
+                self.gmail
+                    .call("gmail.sendAs", &json!({"accountId":account}))
+                    .await
+            } else {
+                Err("gmail_account_unknown")
+            };
+            if let Ok(aliases) = aliases {
                 for alias in aliases.as_array().into_iter().flatten() {
                     if let Some(email) = alias["email"].as_str().filter(|email| {
                         !email.is_empty()

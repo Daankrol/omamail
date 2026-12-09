@@ -4,12 +4,14 @@ use serde_json::{Value, json};
 use std::{sync::OnceLock, time::Duration};
 
 pub mod attendance;
+pub mod connections;
 pub(crate) mod diagnostics;
 mod discovery;
 pub mod invitations;
 pub mod reminders;
 pub use discovery::discover;
 pub use discovery::google as discover_google;
+pub use discovery::google_primary_address;
 
 const LIMIT: usize = 16 * 1024 * 1024;
 static CLIENT: OnceLock<Result<Client, &'static str>> = OnceLock::new();

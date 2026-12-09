@@ -370,18 +370,33 @@ impl Session {
         answer
     }
 
-    /// Native sibling services may reuse only a registered Gmail account's grant.
-    pub async fn access_token(&self, account: &str) -> Result<String, &'static str> {
+    /// Whether `account` is a Gmail mailbox in the account registry.
+    pub async fn registered(&self, account: &str) -> Result<bool, &'static str> {
         let account = field(&json!({"accountId": account}), "accountId", true)?.to_lowercase();
         let accounts = tokio::task::spawn_blocking(crate::account::list)
             .await
             .map_err(|_| "session_failed")??;
-        if !accounts["accounts"].as_array().is_some_and(|entries| {
+        Ok(accounts["accounts"].as_array().is_some_and(|entries| {
             entries
                 .iter()
                 .any(|a| a["id"] == account && a["provider"] == "gmail")
-        }) {
-            return Err("gmail_account_unknown");
+        }))
+    }
+
+    /// Native sibling services may reuse only the grant of a registered Gmail
+    /// account or of a Google account connected for its calendars.
+    pub async fn access_token(&self, account: &str) -> Result<String, &'static str> {
+        let account = field(&json!({"accountId": account}), "accountId", true)?.to_lowercase();
+        if !self.registered(&account).await? {
+            let wanted = account.clone();
+            let connected =
+                tokio::task::spawn_blocking(move || crate::calendar::connections::google(&wanted))
+                    .await
+                    .map_err(|_| "session_failed")?
+                    .unwrap_or(false);
+            if !connected {
+                return Err("gmail_account_unknown");
+            }
         }
         let session = self.account(&account)?;
         let token = session.token_with(|| refresh_grant(account)).await?;

@@ -18,6 +18,14 @@ export const SCOPES = [
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 ];
 
+/** A Google account connected for its calendars alone asks for no Gmail access. */
+export const CALENDAR_SCOPES = [
+  "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+];
+
+export const CALENDAR_API_URL = "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com";
+
 /** Asked for, not required: recipient suggestions from saved contacts. */
 export const OPTIONAL_SCOPES = [
   "https://www.googleapis.com/auth/contacts.readonly",
@@ -61,6 +69,11 @@ export const SIGN_IN_SENTENCES: Record<string, string> = {
   auth_response_too_large: "Google's answer was larger than Omamail accepts. Try again",
   auth_timeout: "Google sign-in did not finish in time. Check your internet connection and try again. " + PROXY_NOTE,
   auth_transport_failed: "Could not reach Google's sign-in service. Check your internet connection. " + PROXY_NOTE,
+  calendar_auth_refused:
+    "Google refused the calendar request. Enable the Google Calendar API in your Cloud project, then sign in again",
+  calendar_invalid_response: "Google Calendar's answer could not be read. Try again",
+  calendar_network_failed: "Google accepted the sign-in, but Google Calendar could not be reached. Check your internet connection. " + PROXY_NOTE,
+  calendar_request_failed: "Google accepted the sign-in, but Google Calendar could not name the account. Try again",
   gmail_forbidden:
     "Google refused this app's access to your mailbox. Allow the app in your account or Workspace admin settings, then sign in again",
   gmail_http_failed: "Google accepted the sign-in, but Gmail could not be reached. Check your internet connection. " + PROXY_NOTE,
@@ -264,9 +277,9 @@ export function describe(client: Client): string {
 }
 
 /** auth.poll's token answer: whether it carries every required scope. */
-export function grantProblem(body: unknown): string {
+export function grantProblem(body: unknown, required: string[] = SCOPES): string {
   const payload = parseJson(body);
   if (!payload || !payload.access_token) return "Could not complete Google sign-in. Please try again";
-  const missing = missingScopes(String(payload.scope || ""));
+  const missing = missingScopes(String(payload.scope || ""), required);
   return missing.length > 0 ? missingScopeMessage(missing) : "";
 }
