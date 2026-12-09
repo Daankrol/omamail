@@ -7,7 +7,7 @@ import { DEFAULT_BASE_SIZE, setOmarchyFont, uiScale } from "../../ui/font";
 import { registerAssistantHost } from "./host";
 import { AgentRunner } from "./runner";
 import { diagnose, runner, sendProposal } from "./service";
-import { Storage } from "nsh";
+import { Clipboard, Storage } from "nsh";
 import { aiSettings, parseAiSettings } from "./settings";
 import { DiagnosticLog, diagnosticPrompt, diagnosticReport } from "./diagnostics";
 
@@ -186,7 +186,9 @@ test("when the system agent refuses or fails, Diagnose copies the report instead
 });
 
 test("without omarchy-agent, Diagnose falls back to the clipboard", async () => {
-  const notice = await diagnose();
+  // The agent is stubbed as absent: on an Omarchy machine the real outlet
+  // would start omarchy-agent with the diagnosis on every test run.
+  const notice = await diagnose({ openAgent: () => Promise.resolve("absent"), copy: (text) => Clipboard.writeText(text) });
   expect(["Diagnosis copied. Paste it into your AI agent.", "Could not copy the diagnosis. Try again."].includes(notice)).toBe(true);
 });
 
