@@ -25,7 +25,6 @@ import { mailboxStore } from "../mailbox/store";
 import { openMovePicker } from "../mailbox/MessagePicker";
 import { toast } from "../../ui";
 import { PendingFlags } from "../../mail/pendingFlags";
-import { bringToFrontOnceShown } from "../../shell/windowFocus";
 import * as Sections from "../../mail/sections";
 
 // ------------------------------------------------------------------ settings
@@ -951,8 +950,7 @@ function openNotification(id: string) {
     if (row) sectionSignal.set(Sections.sectionOf(row));
     app.select(id);
   });
-  // Qt's WindowFocus: the person pressed the notification to see this message.
-  bringToFrontOnceShown();
+  // The window comes forward from the press's `reopen` (shell/launch.ts).
 }
 
 try {

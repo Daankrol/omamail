@@ -65,16 +65,23 @@ export function launchLink(): string | null {
 /** Opens a draft for the link the app was launched with, and routes later
  * launches to this window: brought forward, and a draft opened when the
  * launch carried a `mailto:` link. Call once at startup; `open` is compose's
- * `openCompose`. */
+ * `openCompose`.
+ *
+ * Bringing forward is the `reopen` listener's: NSH sends it for a later
+ * launch and a notification press alike, and shows nothing by itself. */
 export function startLaunchLinks(open: (request: { mailto: string }) => void): () => void {
   const first = launchLink();
   if (first) open({ mailto: first });
   try {
-    return Application.on("secondInstance", (launch) => {
-      bringToFront();
+    const stopReopen = Application.on("reopen", () => bringToFront());
+    const stopLaunches = Application.on("secondInstance", (launch) => {
       const link = mailtoFromArgs(launch?.args);
       if (link) open({ mailto: link });
     });
+    return () => {
+      stopReopen();
+      stopLaunches();
+    };
   } catch {
     // A platform with one instance and no launch arguments (phones, the web).
     return () => {};
